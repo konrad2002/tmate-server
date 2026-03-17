@@ -2,13 +2,14 @@ package controller
 
 import (
 	"fmt"
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 	"github.com/konrad2002/tmate-server/auth"
 	"github.com/konrad2002/tmate-server/dto"
 	"github.com/konrad2002/tmate-server/model"
 	"github.com/konrad2002/tmate-server/service"
 	"go.mongodb.org/mongo-driver/bson/primitive"
-	"net/http"
 )
 
 type CourseController struct {
@@ -82,7 +83,7 @@ func (cc *CourseController) getCourseByName(c *gin.Context) {
 func (cc *CourseController) addCourse(c *gin.Context) {
 	u, _ := c.Get("currentUser")
 	user := u.(dto.UserInfoDto)
-	if !user.Permissions.TableStructureManagement {
+	if !user.Permissions.CourseManagement {
 		c.IndentedJSON(http.StatusForbidden, gin.H{"message": "no table structure management permissions"})
 		return
 	}
