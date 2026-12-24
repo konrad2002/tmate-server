@@ -8,11 +8,12 @@ import (
 type HistoryAction string
 
 const (
-	HistoryActionGet    HistoryAction = "get"
-	HistoryActionCreate HistoryAction = "create"
-	HistoryActionModify HistoryAction = "modify"
-	HistoryActionDelete HistoryAction = "delete"
-	HistoryActionSend   HistoryAction = "send"
+	HistoryActionGet       HistoryAction = "get"
+	HistoryActionCreate    HistoryAction = "create"
+	HistoryActionModify    HistoryAction = "modify"
+	HistoryActionDelete    HistoryAction = "delete"
+	HistoryActionSend      HistoryAction = "send"
+	HistoryActionIssueCard HistoryAction = "issue_card"
 )
 
 type History struct {

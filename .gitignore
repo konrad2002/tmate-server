@@ -3,3 +3,6 @@ Mitglieder_*.xlsx
 config/email/*
 
 !config/email/example.config.json
+
+config/wallet/*
+!config/wallet/example.wallet.json

@@ -30,6 +30,7 @@ var (
 	ems  service.EmailService
 	cous service.CourseService
 	fms  service.FormService
+	cas  service.CardService
 
 	mc   controller.MemberController
 	fc   controller.FieldController
@@ -41,6 +42,7 @@ var (
 	ac   controller.AttestController
 	couc controller.CourseController
 	fmc  controller.FormController
+	cac  controller.CardController
 
 	ctx         context.Context
 	mongoClient *mongo.Client
@@ -67,6 +69,7 @@ func init() {
 	hr := repository.NewHistoryRepository(mongoCon)
 	cr := repository.NewCourseRepository(mongoCon)
 	fmr := repository.NewFormRepository(mongoCon)
+	car := repository.NewCardRepository(mongoCon)
 
 	hs = service.NewHistoryService(hr)
 	fs = service.NewFieldService(fr)
@@ -79,6 +82,7 @@ func init() {
 	as = service.NewAttestService(ms, fs, cs, ems)
 	cous = service.NewCourseService(cr)
 	fms = service.NewFormService(fmr, hs)
+	cas = service.NewCardService(car, ms, cs, hs)
 
 	mc = controller.NewMemberController(ms, us)
 	fc = controller.NewFieldController(fs, us)
@@ -90,6 +94,7 @@ func init() {
 	ac = controller.NewAttestController(as, us)
 	couc = controller.NewCourseController(cous, us)
 	fmc = controller.NewFormController(fms, us)
+	cac = controller.NewCardController(cas, us)
 
 	server = gin.Default()
 }
@@ -131,6 +136,7 @@ func main() {
 	ac.RegisterRoutes(basePath)
 	couc.RegisterRoutes(basePath)
 	fmc.RegisterRoutes(basePath)
+	cac.RegisterRoutes(basePath)
 
 	port := os.Getenv("TMATE_PORT")
 

@@ -1,0 +1,25 @@
+{
+  "organization_name": "Schwimmteam Erzgebirge e.V.",
+  "description": "Mitgliedsausweis Schwimmteam Erzgebirge",
+  "background_color": "#0e395f",
+  "foreground_color": "#ffffff",
+  "label_color": "#fbc93d",
+  "info_text": "Bitte beim Einlass vorzeigen. Der Ausweis ist nicht übertragbar.",
+  "apple": {
+    "enabled": false,
+    "pass_type_identifier": "pass.de.schwimmteamerzgebirge.mitglied",
+    "team_identifier": "ABCDE12345",
+    "certificate_file": "config/wallet/apple/pass.pem",
+    "key_file": "config/wallet/apple/pass.key",
+    "wwdr_certificate_file": "config/wallet/apple/AppleWWDRCAG4.cer",
+    "images_dir": "assets/wallet/apple"
+  },
+  "google": {
+    "enabled": false,
+    "issuer_id": "3388000000000000000",
+    "class_suffix": "mitgliedsausweis",
+    "service_account_file": "config/wallet/google/service-account.json",
+    "logo_url": "https://tmate.weiss-konrad.de/api/v1/card/logo.png",
+    "origins": []
+  }
+}
