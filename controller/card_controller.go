@@ -27,7 +27,7 @@ func (cc *CardController) RegisterRoutes(rg *gin.RouterGroup) {
 	router := rg.Group("/card/")
 
 	// public: Google Wallet fetches the logo from here
-	router.StaticFile("logo.png", "assets/wallet/google/logo.png")
+	router.GET("logo.png", cc.getLogo)
 
 	router.Use(auth.HandlerFunc(&cc.userService))
 
@@ -51,6 +51,15 @@ func (cc *CardController) memberRequest(c *gin.Context) (primitive.ObjectID, dto
 		return primitive.NilObjectID, dto.UserInfoDto{}, false
 	}
 	return id, user, true
+}
+
+func (cc *CardController) getLogo(c *gin.Context) {
+	file := cc.cardService.GoogleLogoFile()
+	if file == "" {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	c.File(file)
 }
 
 func (cc *CardController) getStatus(c *gin.Context) {

@@ -1,25 +1,41 @@
 {
-  "organization_name": "Schwimmteam Erzgebirge e.V.",
-  "description": "Mitgliedsausweis Schwimmteam Erzgebirge",
+  "organization_name": "Mein Verein e.V.",
+  "description": "Mitgliedsausweis Mein Verein",
+  "logo_text": "Mein Verein Mitgliedsausweis",
   "background_color": "#0e395f",
   "foreground_color": "#ffffff",
   "label_color": "#fbc93d",
   "info_text": "Bitte beim Einlass vorzeigen. Der Ausweis ist nicht übertragbar.",
+  "member_fields": [
+    {
+      "field": "geburtsdatum",
+      "label": "Geburtstag"
+    },
+    {
+      "field": "trainingsgruppe"
+    },
+    {
+      "field": "mitgliedsnummer",
+      "label": "Mitglieds-Nr.",
+      "front": false
+    }
+  ],
   "apple": {
     "enabled": false,
-    "pass_type_identifier": "pass.de.schwimmteamerzgebirge.mitglied",
+    "pass_type_identifier": "pass.de.example.mitglied",
     "team_identifier": "ABCDE12345",
-    "certificate_file": "config/wallet/apple/pass.pem",
+    "certificate_file": "config/wallet/apple/pass.cer",
     "key_file": "config/wallet/apple/pass.key",
     "wwdr_certificate_file": "config/wallet/apple/AppleWWDRCAG4.cer",
-    "images_dir": "assets/wallet/apple"
+    "images_dir": "config/wallet/apple/images"
   },
   "google": {
     "enabled": false,
     "issuer_id": "3388000000000000000",
     "class_suffix": "mitgliedsausweis",
     "service_account_file": "config/wallet/google/service-account.json",
-    "logo_url": "https://tmate.weiss-konrad.de/api/v1/card/logo.png",
+    "logo_url": "https://tmate.example.org/api/v1/card/logo.png",
+    "logo_file": "config/wallet/google/logo.png",
     "origins": []
   }
 }

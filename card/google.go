@@ -83,9 +83,14 @@ func (s *GoogleSigner) SaveUrl(h Holder) (string, error) {
 			"value":         h.CardId,
 			"alternateText": h.CardId,
 		},
-		"textModulesData": []map[string]any{
-			{"id": "card_id", "header": "Ausweisnummer", "body": h.CardId},
-		},
+	}
+	modules := []map[string]any{}
+	for _, d := range h.Details {
+		modules = append(modules, map[string]any{"id": "f_" + d.Key, "header": d.Label, "body": d.Value})
+	}
+	modules = append(modules, map[string]any{"id": "card_id", "header": "Ausweisnummer", "body": h.CardId})
+	if !h.IssuedAt.IsZero() {
+		modules = append(modules, map[string]any{"id": "issued", "header": "Ausgestellt", "body": h.IssuedAt.Format("02.01.2006")})
 	}
 	if s.cfg.BackgroundColor != "" {
 		object["hexBackgroundColor"] = s.cfg.BackgroundColor
@@ -97,9 +102,9 @@ func (s *GoogleSigner) SaveUrl(h Holder) (string, error) {
 		}
 	}
 	if s.cfg.InfoText != "" {
-		object["textModulesData"] = append(object["textModulesData"].([]map[string]any),
-			map[string]any{"id": "info", "header": "Hinweis", "body": s.cfg.InfoText})
+		modules = append(modules, map[string]any{"id": "info", "header": "Hinweis", "body": s.cfg.InfoText})
 	}
+	object["textModulesData"] = modules
 
 	origins := g.Origins
 	if origins == nil {

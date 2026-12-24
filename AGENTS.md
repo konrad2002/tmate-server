@@ -114,5 +114,14 @@ See `card/` and the "Membership cards" section in `README.md`. Summary:
   exactly this string. It carries no personal data; validity checks later look the id up server side.
 - Apple: `card/apple.go` builds and signs the `.pkpass` (PKCS#7 detached signature over `manifest.json`).
   Google: `card/google.go` builds a signed "Save to Google Wallet" JWT for a Generic pass.
-- Config: `config/wallet/wallet.json` (gitignored, example in `config/wallet/example.wallet.json`), card
-  images in `assets/wallet/`.
+- Config: `config/wallet/wallet.json` (gitignored, example in `config/wallet/example.wallet.json`).
+  **Nothing club specific is in the code or in `assets/`**: names, colours, logo text, images
+  (`apple.images_dir`, `google.logo_file`) and the printed member columns all come from the config.
+- Card content: name (special fields first/last name) and card id are always printed. Any further
+  columns are listed in `member_fields` (`field` = column name, optional `label`, default the column's
+  `display_name`; optional `front: false`). `CardService.formatFieldValue` formats them by column type
+  (date `dd.mm.yyyy`, select/multi_select option labels, boolean Ja/Nein). An unknown column is an error.
+- Apple layout (`generic` style): logo + `logo_text`, name as primary field, **one** row with up to 4
+  front member fields, QR code with the card id as `altText`, everything again on the back. Next to a square
+  QR code iOS only shows one secondary/auxiliary row, and a header field truncates the logo text, so keep it
+  that way. macOS cannot render a pass preview to an image: check layout changes on an iPhone.

@@ -107,8 +107,9 @@ func testAppleConfig(t *testing.T) (*Config, *x509.Certificate) {
 	_ = os.WriteFile(filepath.Join(images, "logo.png"), []byte("logo"), 0600)
 
 	return &Config{
-		OrganizationName: "Schwimmteam Erzgebirge e.V.",
+		OrganizationName: "Mein Verein e.V.",
 		Description:      "Mitgliedsausweis",
+		LogoText:         "Mein Verein Mitgliedsausweis",
 		BackgroundColor:  "#0e395f",
 		ForegroundColor:  "#ffffff",
 		LabelColor:       "#fbc93d",
@@ -132,7 +133,15 @@ func TestBuildApplePass(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw, err := signer.BuildPass(Holder{CardId: "AB12-CD34-EF56", FirstName: "Max", LastName: "Mustermann"})
+	issued := time.Date(2026, 12, 24, 10, 0, 0, 0, time.Local)
+	raw, err := signer.BuildPass(Holder{
+		CardId: "AB12-CD34-EF56", FirstName: "Max", LastName: "Mustermann", IssuedAt: issued,
+		Details: []Detail{
+			{Key: "geburtsdatum", Label: "Geburtstag", Value: "12.04.2012", Front: true},
+			{Key: "trainingsgruppe", Label: "Trainingsgruppe", Value: "Talente", Front: true},
+			{Key: "mitgliedsnummer", Label: "Mitglieds-Nr.", Value: "1234", Front: false},
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,15 +193,43 @@ func TestBuildApplePass(t *testing.T) {
 	if err := json.Unmarshal(files["pass.json"], &pass); err != nil {
 		t.Fatal(err)
 	}
-	if pass["serialNumber"] != "AB12-CD34-EF56" || pass["backgroundColor"] != "rgb(14, 57, 95)" {
+	if pass["serialNumber"] != "AB12-CD34-EF56" || pass["backgroundColor"] != "rgb(14, 57, 95)" || pass["logoText"] != "Mein Verein Mitgliedsausweis" {
 		t.Fatalf("unexpected pass.json: %s", files["pass.json"])
 	}
 	barcode := pass["barcodes"].([]any)[0].(map[string]any)
 	if barcode["message"] != "AB12-CD34-EF56" || barcode["format"] != "PKBarcodeFormatQR" {
 		t.Fatalf("unexpected barcode: %v", barcode)
 	}
-	if !strings.Contains(string(files["pass.json"]), "Max Mustermann") {
-		t.Fatal("holder name missing")
+	front := pass["generic"].(map[string]any)
+	fieldValues := func(key string) []string {
+		var values []string
+		for _, f := range front[key].([]any) {
+			values = append(values, f.(map[string]any)["value"].(string))
+		}
+		return values
+	}
+	if _, ok := front["headerFields"]; ok {
+		t.Fatal("header field would take the space of the logo text")
+	}
+	if got := fieldValues("primaryFields"); len(got) != 1 || got[0] != "Max Mustermann" {
+		t.Fatalf("primary fields: %v", got)
+	}
+	// only front fields, in config order
+	if got := fieldValues("secondaryFields"); len(got) != 2 || got[0] != "12.04.2012" || got[1] != "Talente" {
+		t.Fatalf("secondary fields: %v", got)
+	}
+	if _, ok := front["auxiliaryFields"]; ok {
+		t.Fatal("iOS drops the auxiliary row next to a square barcode")
+	}
+	// every detail, the card id and the issue date are on the back
+	back := strings.Join(fieldValues("backFields"), "|")
+	for _, want := range []string{"12.04.2012", "Talente", "1234", "AB12-CD34-EF56", "24.12.2026"} {
+		if !strings.Contains(back, want) {
+			t.Fatalf("back fields %q miss %q", back, want)
+		}
+	}
+	if barcode["altText"] != "AB12-CD34-EF56" {
+		t.Fatalf("card id missing under the QR code: %v", barcode)
 	}
 }
 
@@ -254,5 +291,31 @@ func TestGoogleSaveUrl(t *testing.T) {
 	}
 	if object["barcode"].(map[string]any)["value"] != "AB12-CD34-EF56" {
 		t.Fatal("barcode value wrong")
+	}
+}
+
+func TestLoadConfigLimitsFrontFields(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wallet.json")
+	write := func(fields string) {
+		_ = os.WriteFile(path, []byte(`{"member_fields": [`+fields+`]}`), 0600)
+	}
+
+	write(`{"field":"a"},{"field":"b"},{"field":"c"},{"field":"d"},{"field":"e","front":false}`)
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MemberFields[0].OnFront() != true || cfg.MemberFields[4].OnFront() != false {
+		t.Fatal("front default wrong")
+	}
+
+	write(`{"field":"a"},{"field":"b"},{"field":"c"},{"field":"d"},{"field":"e"}`)
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected an error for 5 front fields")
+	}
+
+	write(`{"label":"no field"}`)
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected an error for a missing field name")
 	}
 }

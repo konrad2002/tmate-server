@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/smallstep/pkcs7"
 )
@@ -23,6 +24,17 @@ type Holder struct {
 	CardId    string
 	FirstName string
 	LastName  string
+	IssuedAt  time.Time
+	// Values of the configured member_fields, already formatted, in config order
+	Details []Detail
+}
+
+// Detail is one configured member field on the card.
+type Detail struct {
+	Key   string // column name, unique per card
+	Label string
+	Value string
+	Front bool
 }
 
 func (h Holder) FullName() string {
@@ -43,8 +55,10 @@ type passBarcode struct {
 }
 
 type passStructure struct {
+	HeaderFields    []passField `json:"headerFields,omitempty"`
 	PrimaryFields   []passField `json:"primaryFields,omitempty"`
 	SecondaryFields []passField `json:"secondaryFields,omitempty"`
+	AuxiliaryFields []passField `json:"auxiliaryFields,omitempty"`
 	BackFields      []passField `json:"backFields,omitempty"`
 }
 
@@ -58,7 +72,8 @@ type passJson struct {
 	BackgroundColor    string        `json:"backgroundColor,omitempty"`
 	ForegroundColor    string        `json:"foregroundColor,omitempty"`
 	LabelColor         string        `json:"labelColor,omitempty"`
-	StoreCard          passStructure `json:"storeCard"`
+	LogoText           string        `json:"logoText,omitempty"`
+	Generic            passStructure `json:"generic"`
 	Barcodes           []passBarcode `json:"barcodes"`
 	Barcode            passBarcode   `json:"barcode"` // iOS < 9
 }
@@ -93,11 +108,10 @@ func NewAppleSigner(cfg *Config) (*AppleSigner, error) {
 	if err != nil {
 		return nil, fmt.Errorf("pass key: %w", err)
 	}
-	imagesDir := a.ImagesDir
-	if imagesDir == "" {
-		imagesDir = "assets/wallet/apple"
+	if a.ImagesDir == "" {
+		return nil, errors.New("apple wallet config needs images_dir (folder with icon.png and logo.png)")
 	}
-	images, err := loadImages(imagesDir)
+	images, err := loadImages(a.ImagesDir)
 	if err != nil {
 		return nil, err
 	}
@@ -161,6 +175,31 @@ func (s *AppleSigner) passJson(h Holder) ([]byte, error) {
 		AltText:         h.CardId,
 	}
 
+	// "generic" layout: logo + logo text, the name as primary field, then a single row with up to
+	// MaxFrontFields member fields (with a square barcode iOS shows secondary and auxiliary fields in one
+	// row only), then the QR code with the card id below it. No header field, so the logo text gets the
+	// whole width.
+	front := passStructure{
+		PrimaryFields: []passField{{Key: "name", Label: "Name", Value: h.FullName()}},
+	}
+	back := []passField{{Key: "back_name", Label: "Name", Value: h.FullName()}}
+
+	for _, d := range h.Details {
+		if d.Front && len(front.SecondaryFields) < MaxFrontFields {
+			front.SecondaryFields = append(front.SecondaryFields, passField{Key: "f_" + d.Key, Label: d.Label, Value: d.Value})
+		}
+		back = append(back, passField{Key: "b_" + d.Key, Label: d.Label, Value: d.Value})
+	}
+
+	back = append(back, passField{Key: "back_card_id", Label: "Ausweisnummer", Value: h.CardId})
+	if !h.IssuedAt.IsZero() {
+		back = append(back, passField{Key: "back_issued", Label: "Ausgestellt am", Value: h.IssuedAt.Format("02.01.2006")})
+	}
+	if s.cfg.InfoText != "" {
+		back = append(back, passField{Key: "back_info", Label: "Hinweis", Value: s.cfg.InfoText})
+	}
+	front.BackFields = back
+
 	p := passJson{
 		FormatVersion:      1,
 		PassTypeIdentifier: s.cfg.Apple.PassTypeIdentifier,
@@ -168,15 +207,10 @@ func (s *AppleSigner) passJson(h Holder) ([]byte, error) {
 		TeamIdentifier:     s.cfg.Apple.TeamIdentifier,
 		OrganizationName:   s.cfg.OrganizationName,
 		Description:        s.cfg.Description,
-		StoreCard: passStructure{
-			PrimaryFields:   []passField{{Key: "name", Label: "Mitglied", Value: h.FullName()}},
-			SecondaryFields: []passField{{Key: "card_id", Label: "Ausweisnummer", Value: h.CardId}},
-		},
-		Barcodes: []passBarcode{barcode},
-		Barcode:  barcode,
-	}
-	if s.cfg.InfoText != "" {
-		p.StoreCard.BackFields = []passField{{Key: "info", Label: "Hinweis", Value: s.cfg.InfoText}}
+		LogoText:           s.cfg.LogoText,
+		Generic:            front,
+		Barcodes:           []passBarcode{barcode},
+		Barcode:            barcode,
 	}
 
 	var err error

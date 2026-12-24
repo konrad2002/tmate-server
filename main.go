@@ -82,7 +82,7 @@ func init() {
 	as = service.NewAttestService(ms, fs, cs, ems)
 	cous = service.NewCourseService(cr)
 	fms = service.NewFormService(fmr, hs)
-	cas = service.NewCardService(car, ms, cs, hs)
+	cas = service.NewCardService(car, ms, fs, cs, hs)
 
 	mc = controller.NewMemberController(ms, us)
 	fc = controller.NewFieldController(fs, us)
