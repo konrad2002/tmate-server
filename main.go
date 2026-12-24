@@ -43,6 +43,7 @@ var (
 	couc controller.CourseController
 	fmc  controller.FormController
 	cac  controller.CardController
+	wac  controller.WalletController
 
 	ctx         context.Context
 	mongoClient *mongo.Client
@@ -70,6 +71,7 @@ func init() {
 	cr := repository.NewCourseRepository(mongoCon)
 	fmr := repository.NewFormRepository(mongoCon)
 	car := repository.NewCardRepository(mongoCon)
+	wrr := repository.NewWalletRegistrationRepository(mongoCon)
 
 	hs = service.NewHistoryService(hr)
 	fs = service.NewFieldService(fr)
@@ -82,9 +84,9 @@ func init() {
 	as = service.NewAttestService(ms, fs, cs, ems)
 	cous = service.NewCourseService(cr)
 	fms = service.NewFormService(fmr, hs)
-	cas = service.NewCardService(car, ms, fs, cs, hs)
+	cas = service.NewCardService(car, wrr, ms, fs, cs, hs)
 
-	mc = controller.NewMemberController(ms, us)
+	mc = controller.NewMemberController(ms, us, cas)
 	fc = controller.NewFieldController(fs, us)
 	cc = controller.NewConfigController(cs, us)
 	qc = controller.NewQueryController(qs, us)
@@ -95,6 +97,7 @@ func init() {
 	couc = controller.NewCourseController(cous, us)
 	fmc = controller.NewFormController(fms, us)
 	cac = controller.NewCardController(cas, us)
+	wac = controller.NewWalletController(cas)
 
 	server = gin.Default()
 }
@@ -137,6 +140,7 @@ func main() {
 	couc.RegisterRoutes(basePath)
 	fmc.RegisterRoutes(basePath)
 	cac.RegisterRoutes(basePath)
+	wac.RegisterRoutes(basePath)
 
 	port := os.Getenv("TMATE_PORT")
 

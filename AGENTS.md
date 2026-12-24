@@ -107,11 +107,16 @@ log `primitive.NilObjectID` as user (the user id is not passed down from the con
 
 See `card/` and the "Membership cards" section in `README.md`. Summary:
 
-- `membership_card` collection: `{_id, member_id (unique), card_id (unique), created_at}`. A card id is
+- `membership_card` collection: `{_id, member_id (unique), card_id (unique), auth_token, content_hash,
+  created_at, updated_at}`; `wallet_registration`: `{device_library_id, push_token, pass_type_identifier,
+  card_id}`. A card id is
   generated once per member on the first download (`CardService.GetOrCreateCard`) and never changes. It is
   stored separately from `member` because of the `ReplaceOne` behaviour described above.
 - Card id format: 12 random Crockford-base32 characters, shown as `XXXX-XXXX-XXXX`. The QR code contains
-  exactly this string. It carries no personal data; validity checks later look the id up server side.
+  exactly this string. It carries no personal data. `GET /card/scan/:cardId` (member read permission) looks
+  the id up and returns `{card_id, member}` (400 not a card id, 404 unknown card). `card.NormalizeCardId`
+  ignores case, spaces and dashes; the iOS app applies the same rules before it calls the endpoint. Scans
+  are logged as `HistoryActionScanCard`.
 - Apple: `card/apple.go` builds and signs the `.pkpass` (PKCS#7 detached signature over `manifest.json`).
   Google: `card/google.go` builds a signed "Save to Google Wallet" JWT for a Generic pass.
 - Config: `config/wallet/wallet.json` (gitignored, example in `config/wallet/example.wallet.json`).
@@ -121,6 +126,13 @@ See `card/` and the "Membership cards" section in `README.md`. Summary:
   columns are listed in `member_fields` (`field` = column name, optional `label`, default the column's
   `display_name`; optional `front: false`). `CardService.formatFieldValue` formats them by column type
   (date `dd.mm.yyyy`, select/multi_select option labels, boolean Ja/Nein). An unknown column is an error.
+- Apple updates: `apple.web_service_url` turns on Apple's pass update web service (`controller/
+  wallet_controller.go`, public routes under `/api/v1/wallet/apple/v1/`, logic in
+  `service/apple_wallet_service.go`). Each card has an `auth_token` and a `content_hash` of what its pass
+  shows. `MemberController.updateMember` calls `CardService.MemberChanged` in a goroutine; if the hash
+  changed, `updated_at` is set and every `wallet_registration` of the card gets an APNs push
+  (`card/apns.go`, production gateway, pass certificate as client cert). Registrations whose token APNs
+  rejects are deleted. New write paths that change printed member data should call `MemberChanged` too.
 - Apple layout (`generic` style): logo + `logo_text`, name as primary field, **one** row with up to 4
   front member fields, QR code with the card id as `altText`, everything again on the back. Next to a square
   QR code iOS only shows one secondary/auxiliary row, and a header field truncates the logo text, so keep it

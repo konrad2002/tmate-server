@@ -32,3 +32,38 @@ func NewCardId() (string, error) {
 	}
 	return b.String(), nil
 }
+
+// NormalizeCardId turns a scanned or typed card id into the stored XXXX-XXXX-XXXX form. It ignores case,
+// spaces and dashes and maps the characters Crockford base32 leaves out (O → 0, I and L → 1).
+// ok is false if the input cannot be a card id.
+func NormalizeCardId(input string) (string, bool) {
+	var raw strings.Builder
+	for _, r := range strings.ToUpper(input) {
+		switch r {
+		case ' ', '-', '\t', '\n', '\r':
+			continue
+		case 'O':
+			r = '0'
+		case 'I', 'L':
+			r = '1'
+		}
+		if !strings.ContainsRune(idAlphabet, r) {
+			return "", false
+		}
+		raw.WriteRune(r)
+	}
+
+	s := raw.String()
+	if len(s) != idLength {
+		return "", false
+	}
+
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if i > 0 && i%idGroupSize == 0 {
+			b.WriteByte('-')
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String(), true
+}

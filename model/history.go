@@ -14,6 +14,7 @@ const (
 	HistoryActionDelete    HistoryAction = "delete"
 	HistoryActionSend      HistoryAction = "send"
 	HistoryActionIssueCard HistoryAction = "issue_card"
+	HistoryActionScanCard  HistoryAction = "scan_card"
 )
 
 type History struct {

@@ -27,7 +27,8 @@
     "certificate_file": "config/wallet/apple/pass.cer",
     "key_file": "config/wallet/apple/pass.key",
     "wwdr_certificate_file": "config/wallet/apple/AppleWWDRCAG4.cer",
-    "images_dir": "config/wallet/apple/images"
+    "images_dir": "config/wallet/apple/images",
+    "web_service_url": "https://tmate.example.org/api/v1/wallet/apple"
   },
   "google": {
     "enabled": false,

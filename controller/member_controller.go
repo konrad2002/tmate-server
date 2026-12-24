@@ -15,12 +15,14 @@ import (
 type MemberController struct {
 	memberService service.MemberService
 	userService   service.UserService
+	cardService   service.CardService
 }
 
-func NewMemberController(memberService service.MemberService, userService service.UserService) MemberController {
+func NewMemberController(memberService service.MemberService, userService service.UserService, cardService service.CardService) MemberController {
 	return MemberController{
 		memberService: memberService,
 		userService:   userService,
+		cardService:   cardService,
 	}
 }
 
@@ -268,6 +270,9 @@ func (mc *MemberController) updateMember(c *gin.Context) {
 		c.IndentedJSON(http.StatusInternalServerError, gin.H{"message": err.Error()})
 		return
 	}
+
+	// update the member's wallet pass on registered devices, without delaying the response
+	go mc.cardService.MemberChanged(r.Identifier)
 
 	c.IndentedJSON(http.StatusOK, r)
 }

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/sha1"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,6 +27,9 @@ type Holder struct {
 	FirstName string
 	LastName  string
 	IssuedAt  time.Time
+	// Token the device uses for the update web service (Authorization: ApplePass <token>). The web service
+	// is only put into the pass when this and apple.web_service_url are set.
+	AuthToken string
 	// Values of the configured member_fields, already formatted, in config order
 	Details []Detail
 }
@@ -45,6 +50,8 @@ type passField struct {
 	Key   string `json:"key"`
 	Label string `json:"label,omitempty"`
 	Value string `json:"value"`
+	// Lock screen notice when the value changes in an update, %@ is the new value
+	ChangeMessage string `json:"changeMessage,omitempty"`
 }
 
 type passBarcode struct {
@@ -63,19 +70,21 @@ type passStructure struct {
 }
 
 type passJson struct {
-	FormatVersion      int           `json:"formatVersion"`
-	PassTypeIdentifier string        `json:"passTypeIdentifier"`
-	SerialNumber       string        `json:"serialNumber"`
-	TeamIdentifier     string        `json:"teamIdentifier"`
-	OrganizationName   string        `json:"organizationName"`
-	Description        string        `json:"description"`
-	BackgroundColor    string        `json:"backgroundColor,omitempty"`
-	ForegroundColor    string        `json:"foregroundColor,omitempty"`
-	LabelColor         string        `json:"labelColor,omitempty"`
-	LogoText           string        `json:"logoText,omitempty"`
-	Generic            passStructure `json:"generic"`
-	Barcodes           []passBarcode `json:"barcodes"`
-	Barcode            passBarcode   `json:"barcode"` // iOS < 9
+	FormatVersion       int           `json:"formatVersion"`
+	PassTypeIdentifier  string        `json:"passTypeIdentifier"`
+	SerialNumber        string        `json:"serialNumber"`
+	TeamIdentifier      string        `json:"teamIdentifier"`
+	OrganizationName    string        `json:"organizationName"`
+	Description         string        `json:"description"`
+	BackgroundColor     string        `json:"backgroundColor,omitempty"`
+	ForegroundColor     string        `json:"foregroundColor,omitempty"`
+	LabelColor          string        `json:"labelColor,omitempty"`
+	LogoText            string        `json:"logoText,omitempty"`
+	WebServiceURL       string        `json:"webServiceURL,omitempty"`
+	AuthenticationToken string        `json:"authenticationToken,omitempty"`
+	Generic             passStructure `json:"generic"`
+	Barcodes            []passBarcode `json:"barcodes"`
+	Barcode             passBarcode   `json:"barcode"` // iOS < 9
 }
 
 // AppleSigner holds the loaded certificates and images. Build it once per request with NewAppleSigner.
@@ -167,6 +176,27 @@ func (s *AppleSigner) BuildPass(h Holder) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// ContentHash identifies what the holder's pass shows (pass.json and images). When it changes, devices that
+// hold the pass have to fetch a new version.
+func (s *AppleSigner) ContentHash(h Holder) (string, error) {
+	pass, err := s.passJson(h)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.New()
+	sum.Write(pass)
+	names := make([]string, 0, len(s.images))
+	for name := range s.images {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		sum.Write([]byte(name))
+		sum.Write(s.images[name])
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
 func (s *AppleSigner) passJson(h Holder) ([]byte, error) {
 	barcode := passBarcode{
 		Format:          "PKBarcodeFormatQR",
@@ -180,13 +210,15 @@ func (s *AppleSigner) passJson(h Holder) ([]byte, error) {
 	// row only), then the QR code with the card id below it. No header field, so the logo text gets the
 	// whole width.
 	front := passStructure{
-		PrimaryFields: []passField{{Key: "name", Label: "Name", Value: h.FullName()}},
+		PrimaryFields: []passField{{Key: "name", Label: "Name", Value: h.FullName(), ChangeMessage: "Name geändert: %@"}},
 	}
 	back := []passField{{Key: "back_name", Label: "Name", Value: h.FullName()}}
 
 	for _, d := range h.Details {
 		if d.Front && len(front.SecondaryFields) < MaxFrontFields {
-			front.SecondaryFields = append(front.SecondaryFields, passField{Key: "f_" + d.Key, Label: d.Label, Value: d.Value})
+			front.SecondaryFields = append(front.SecondaryFields, passField{
+				Key: "f_" + d.Key, Label: d.Label, Value: d.Value, ChangeMessage: d.Label + " geändert: %@",
+			})
 		}
 		back = append(back, passField{Key: "b_" + d.Key, Label: d.Label, Value: d.Value})
 	}
@@ -211,6 +243,10 @@ func (s *AppleSigner) passJson(h Holder) ([]byte, error) {
 		Generic:            front,
 		Barcodes:           []passBarcode{barcode},
 		Barcode:            barcode,
+	}
+	if s.cfg.Apple.WebServiceURL != "" && h.AuthToken != "" {
+		p.WebServiceURL = s.cfg.Apple.WebServiceURL
+		p.AuthenticationToken = h.AuthToken
 	}
 
 	var err error

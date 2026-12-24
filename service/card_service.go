@@ -17,20 +17,22 @@ import (
 var walletConfigFile = configDir + "wallet/wallet.json"
 
 type CardService struct {
-	cardRepository repository.CardRepository
-	memberService  MemberService
-	fieldService   FieldService
-	configService  ConfigService
-	historyService HistoryService
+	cardRepository         repository.CardRepository
+	registrationRepository repository.WalletRegistrationRepository
+	memberService          MemberService
+	fieldService           FieldService
+	configService          ConfigService
+	historyService         HistoryService
 }
 
-func NewCardService(cr repository.CardRepository, ms MemberService, fs FieldService, cs ConfigService, hs HistoryService) CardService {
+func NewCardService(cr repository.CardRepository, wr repository.WalletRegistrationRepository, ms MemberService, fs FieldService, cs ConfigService, hs HistoryService) CardService {
 	return CardService{
-		cardRepository: cr,
-		memberService:  ms,
-		fieldService:   fs,
-		configService:  cs,
-		historyService: hs,
+		cardRepository:         cr,
+		registrationRepository: wr,
+		memberService:          ms,
+		fieldService:           fs,
+		configService:          cs,
+		historyService:         hs,
 	}
 }
 
@@ -56,6 +58,37 @@ func (cs *CardService) GetStatus(memberId primitive.ObjectID) (CardStatus, error
 		return CardStatus{}, err
 	}
 	return status, nil
+}
+
+// ErrInvalidCardId means the scanned or typed text is not a card id at all.
+var ErrInvalidCardId = errors.New("not a valid card id")
+
+// ScannedCard is what a scan of a membership card resolves to.
+type ScannedCard struct {
+	CardId string       `json:"card_id"`
+	Member model.Member `json:"member"`
+}
+
+// GetMemberByCardId resolves a card id (as printed in the QR code, case and dashes don't matter) to its member.
+// Returns ErrInvalidCardId or repository.ErrCardNotFound when there is no such card.
+func (cs *CardService) GetMemberByCardId(input string, userId primitive.ObjectID) (ScannedCard, error) {
+	cardId, ok := card.NormalizeCardId(input)
+	if !ok {
+		return ScannedCard{}, ErrInvalidCardId
+	}
+
+	c, err := cs.cardRepository.GetCardByCardId(cardId)
+	if err != nil {
+		return ScannedCard{}, err
+	}
+
+	member, err := cs.memberService.GetById(c.MemberId)
+	if err != nil {
+		return ScannedCard{}, fmt.Errorf("member %s of card %s not found: %w", c.MemberId.Hex(), cardId, err)
+	}
+
+	cs.historyService.LogMemberAction(userId, model.HistoryActionScanCard, member.Identifier)
+	return ScannedCard{CardId: cardId, Member: member}, nil
 }
 
 // GetOrCreateCard returns the member's card, issuing a new card id on first use. The id never changes afterwards.
@@ -99,8 +132,12 @@ func (cs *CardService) holder(cfg *card.Config, memberId primitive.ObjectID, use
 	if err != nil {
 		return card.Holder{}, err
 	}
+	return cs.holderForCard(cfg, c)
+}
 
-	member, err := cs.memberService.GetById(memberId)
+// holderForCard collects what is printed on the card from the member's current data.
+func (cs *CardService) holderForCard(cfg *card.Config, c model.MembershipCard) (card.Holder, error) {
+	member, err := cs.memberService.GetById(c.MemberId)
 	if err != nil {
 		return card.Holder{}, err
 	}
@@ -115,6 +152,7 @@ func (cs *CardService) holder(cfg *card.Config, memberId primitive.ObjectID, use
 		FirstName: stringValue(member.Data[specialFields.FirstName]),
 		LastName:  stringValue(member.Data[specialFields.LastName]),
 		IssuedAt:  c.CreatedAt.In(time.Local),
+		AuthToken: c.AuthToken,
 	}
 
 	if len(cfg.MemberFields) > 0 {
@@ -161,8 +199,21 @@ func (cs *CardService) BuildApplePass(memberId primitive.ObjectID, userId primit
 		return nil, "", err
 	}
 
-	h, err := cs.holder(cfg, memberId, userId)
+	c, err := cs.GetOrCreateCard(memberId, userId)
 	if err != nil {
+		return nil, "", err
+	}
+	c, err = cs.ensureAuthToken(c)
+	if err != nil {
+		return nil, "", err
+	}
+
+	h, err := cs.holderForCard(cfg, c)
+	if err != nil {
+		return nil, "", err
+	}
+	// devices that already hold this card get the change too
+	if _, err := cs.syncContent(signer, &c, h, true); err != nil {
 		return nil, "", err
 	}
 

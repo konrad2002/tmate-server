@@ -3,6 +3,7 @@ package card
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1"
@@ -11,8 +12,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,6 +27,26 @@ import (
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/smallstep/pkcs7"
 )
+
+func TestNormalizeCardId(t *testing.T) {
+	cases := map[string]string{
+		"ABCD-EFGH-JKMN":   "ABCD-EFGH-JKMN",
+		"abcd efgh jkmn":   "ABCD-EFGH-JKMN",
+		"ABCDEFGHJKMN":     "ABCD-EFGH-JKMN",
+		" o1il-0000-1111 ": "0111-0000-1111",
+	}
+	for in, want := range cases {
+		got, ok := NormalizeCardId(in)
+		if !ok || got != want {
+			t.Errorf("NormalizeCardId(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "ABCD-EFGH-JKM", "ABCD-EFGH-JKMNP", "ABCD-EFGH-JKMU", "https://example.org"} {
+		if got, ok := NormalizeCardId(in); ok {
+			t.Errorf("NormalizeCardId(%q) = %q, want rejected", in, got)
+		}
+	}
+}
 
 func TestNewCardId(t *testing.T) {
 	format := regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$`)
@@ -317,5 +341,82 @@ func TestLoadConfigLimitsFrontFields(t *testing.T) {
 	write(`{"label":"no field"}`)
 	if _, err := LoadConfig(path); err == nil {
 		t.Fatal("expected an error for a missing field name")
+	}
+}
+
+func TestPassWebService(t *testing.T) {
+	cfg, _ := testAppleConfig(t)
+	signer, err := NewAppleSigner(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := Holder{CardId: "AB12-CD34-EF56", FirstName: "Max", LastName: "Mustermann", AuthToken: "secret-token-1234567890"}
+
+	// without a web service URL the pass has no update service
+	raw, _ := signer.passJson(h)
+	if strings.Contains(string(raw), "webServiceURL") || strings.Contains(string(raw), "secret-token") {
+		t.Fatalf("unexpected web service in %s", raw)
+	}
+
+	cfg.Apple.WebServiceURL = "https://tmate.example.org/api/v1/wallet/apple"
+	raw, _ = signer.passJson(h)
+	var pass map[string]any
+	_ = json.Unmarshal(raw, &pass)
+	if pass["webServiceURL"] != cfg.Apple.WebServiceURL || pass["authenticationToken"] != "secret-token-1234567890" {
+		t.Fatalf("web service missing: %s", raw)
+	}
+
+	// the content hash follows what the pass shows
+	before, _ := signer.ContentHash(h)
+	again, _ := signer.ContentHash(h)
+	h.LastName = "Musterfrau"
+	after, _ := signer.ContentHash(h)
+	if before != again || before == after {
+		t.Fatalf("content hash not stable or not sensitive: %s %s %s", before, again, after)
+	}
+}
+
+func TestApplePusher(t *testing.T) {
+	var gotTopic, gotPath, gotProto string
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotTopic, gotPath, gotProto = r.Header.Get("apns-topic"), r.URL.Path, r.Proto
+		switch r.URL.Path {
+		case "/3/device/ok":
+			w.WriteHeader(http.StatusOK)
+		case "/3/device/gone":
+			w.WriteHeader(http.StatusGone)
+			_, _ = w.Write([]byte(`{"reason":"Unregistered"}`))
+		case "/3/device/bad":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"reason":"BadDeviceToken"}`))
+		default:
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"reason":"BadCertificate"}`))
+		}
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+
+	cfg, _ := testAppleConfig(t)
+	signer, _ := NewAppleSigner(cfg)
+	pusher := signer.NewPusher()
+	pusher.baseUrl = server.URL
+	pusher.client.Transport.(*http.Transport).TLSClientConfig.RootCAs = server.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+
+	ctx := context.Background()
+	if err := pusher.Push(ctx, "ok"); err != nil {
+		t.Fatal(err)
+	}
+	if gotTopic != "pass.de.test" || gotPath != "/3/device/ok" || gotProto != "HTTP/2.0" {
+		t.Fatalf("request: topic %q path %q proto %q", gotTopic, gotPath, gotProto)
+	}
+	for _, token := range []string{"gone", "bad"} {
+		if err := pusher.Push(ctx, token); !errors.Is(err, ErrDeviceGone) {
+			t.Fatalf("%s: expected ErrDeviceGone, got %v", token, err)
+		}
+	}
+	if err := pusher.Push(ctx, "other"); err == nil || errors.Is(err, ErrDeviceGone) {
+		t.Fatalf("expected a plain error, got %v", err)
 	}
 }

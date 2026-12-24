@@ -20,7 +20,10 @@ Endpoints (Bearer auth, `member_admin` ≥ read):
 | `GET /api/v1/card/member/:id` | `{card_id?, apple_enabled, google_enabled}` (does not issue a card) |
 | `GET /api/v1/card/member/:id/apple` | signed `.pkpass` file |
 | `GET /api/v1/card/member/:id/google` | `{url}`, the Save to Google Wallet link |
+| `GET /api/v1/card/scan/:cardId` | `{card_id, member}` for a scanned card id (case and dashes ignored); 400 not a card id, 404 unknown card |
 | `GET /api/v1/card/logo.png` | public, logo that Google Wallet loads |
+| `POST /api/v1/card/apple/refresh` | `member_admin` ≥ write: re-check all cards (e.g. after a config change) and update devices |
+| `/api/v1/wallet/apple/v1/...` | public Apple pass update web service, see below |
 
 ### Configuration
 
@@ -66,6 +69,28 @@ downloaded and added again.
 
 The pass certificate expires after about a year: renew it and replace `pass.pem`/`pass.key`. Passes that are
 already in a wallet stay valid.
+
+#### Apple: automatic card updates
+
+With `apple.web_service_url` set, every Apple pass contains an update service and its own secret token:
+
+1. When a member adds the card, the iPhone registers at `<web_service_url>/v1/devices/...` with its push
+   token (collection `wallet_registration`).
+2. When a member is saved in tMate (`PUT /member/`), the server rebuilds that member's pass. If what it shows
+   changed (name, configured `member_fields`, layout), it stores the new state in `membership_card`
+   (`content_hash`, `updated_at`) and sends an empty push via APNs, authenticated with the pass certificate.
+3. The iPhone asks which passes changed and downloads the new one. Changed front fields show a lock screen
+   notice ("Trainingsgruppe geändert: Talente").
+
+Setup:
+
+- `"web_service_url": "https://<public tMate host>/api/v1/wallet/apple"`. It must be public **https**; the
+  routes need no tMate login (devices authenticate with `Authorization: ApplePass <token>`).
+- The server must reach `api.push.apple.com:443` (outgoing HTTP/2).
+- After changing the wallet config (layout, fields, colours), call `POST /api/v1/card/apple/refresh` so
+  all registered devices get the new version.
+- Passes downloaded before `web_service_url` was set have no update service: members add the card once
+  more to get updates.
 
 #### Google
 

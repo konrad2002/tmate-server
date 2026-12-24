@@ -57,6 +57,9 @@ type AppleConfig struct {
 	WWDRCertificateFile string `json:"wwdr_certificate_file"`
 	// Directory with icon.png (required), logo.png and their @2x/@3x variants
 	ImagesDir string `json:"images_dir"`
+	// Public https URL of the pass update web service, e.g. https://tmate.example.org/api/v1/wallet/apple.
+	// Empty: passes are not updated automatically.
+	WebServiceURL string `json:"web_service_url"`
 }
 
 type GoogleConfig struct {

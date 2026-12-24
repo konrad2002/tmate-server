@@ -77,3 +77,39 @@ func (cr *CardRepository) SaveCard(card model.MembershipCard) (model.MembershipC
 	card.Identifier = r.InsertedID.(primitive.ObjectID)
 	return card, nil
 }
+
+// UpdateCard replaces the stored card (token, content hash, update time).
+func (cr *CardRepository) UpdateCard(card model.MembershipCard) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	_, err := cr.collection.ReplaceOne(ctx, bson.D{{"_id", card.Identifier}}, card)
+	return err
+}
+
+func (cr *CardRepository) getCardsByBsonDocument(d interface{}) ([]model.MembershipCard, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	cursor, err := cr.collection.Find(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	var cards []model.MembershipCard
+	if err := cursor.All(ctx, &cards); err != nil {
+		return nil, err
+	}
+	return cards, nil
+}
+
+func (cr *CardRepository) GetAllCards() ([]model.MembershipCard, error) {
+	return cr.getCardsByBsonDocument(bson.D{})
+}
+
+// GetCardsUpdatedSince returns the cards among cardIds whose content changed after since.
+func (cr *CardRepository) GetCardsUpdatedSince(cardIds []string, since time.Time) ([]model.MembershipCard, error) {
+	return cr.getCardsByBsonDocument(bson.D{
+		{"card_id", bson.D{{"$in", cardIds}}},
+		{"updated_at", bson.D{{"$gt", since}}},
+	})
+}
